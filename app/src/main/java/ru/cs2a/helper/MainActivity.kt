@@ -199,15 +199,55 @@ class MainActivity : AppCompatActivity() {
         if (giveawayLoading) return
         val browser = apiWebView ?: return
         giveawayLoading = true
+        giveawayStatus?.text = "Запрашиваем список розыгрышей…"
         val script = """
             (async function() {
+              const authNames = /token|auth|session|jwt/i;
+              function findToken(value, depth) {
+                if (depth > 3 || value == null) return null;
+                if (typeof value === 'string') {
+                  const s = value.trim();
+                  if (!s) return null;
+                  try { return findToken(JSON.parse(s), depth + 1) || s; } catch (_) { return s; }
+                }
+                if (typeof value === 'object') {
+                  for (const [k, v] of Object.entries(value)) {
+                    if (/access.?token|auth.?token|jwt/i.test(k) && typeof v === 'string' && v.trim()) return v.trim();
+                  }
+                  for (const v of Object.values(value)) {
+                    const found = findToken(v, depth + 1);
+                    if (found) return found;
+                  }
+                }
+                return null;
+              }
               try {
+                const headers = {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'};
+                let authFound = false;
+                for (const storage of [localStorage, sessionStorage]) {
+                  for (let i=0; i<storage.length; i++) {
+                    const key = storage.key(i);
+                    if (!key || !authNames.test(key)) continue;
+                    const token = findToken(storage.getItem(key), 0);
+                    if (token && token.length < 12000) {
+                      headers['Authorization'] = /^Bearer\\s/i.test(token) ? token : 'Bearer ' + token;
+                      authFound = true;
+                      break;
+                    }
+                  }
+                  if (authFound) break;
+                }
                 const response = await fetch('/api/refshare/giveaways/index', {
-                  method: 'GET', credentials: 'include', cache: 'no-store',
-                  headers: {'Accept': 'application/json'}
+                  method: 'GET', credentials: 'include', cache: 'no-store', headers
                 });
-                const data = await response.json();
-                window.EZCASHApp.onResult(JSON.stringify({ok: response.ok, status: response.status, data: data}));
+                const body = await response.text();
+                let data = null;
+                try { data = JSON.parse(body); } catch (_) {}
+                window.EZCASHApp.onResult(JSON.stringify({
+                  ok: response.ok, status: response.status,
+                  contentType: response.headers.get('content-type') || '',
+                  authFound: authFound, data: data, body: body.slice(0, 1800)
+                }));
               } catch (error) {
                 window.EZCASHApp.onResult(JSON.stringify({ok: false, error: String(error)}));
               }
@@ -228,16 +268,25 @@ class MainActivity : AppCompatActivity() {
         try {
             val wrapper = JSONObject(payload)
             if (!wrapper.optBoolean("ok")) {
-                giveawayStatus?.text = "Не удалось получить список. Открой сайт и проверь подключение."
+                val status = wrapper.optInt("status", 0)
+                val detail = wrapper.optString("body", wrapper.optString("error", "нет ответа"))
+                giveawayStatus?.text = "Ошибка API (HTTP $status): ${detail.take(240)}"
                 return
             }
             val data = wrapper.optJSONObject("data") ?: JSONObject()
-            activeGiveaways = data.optJSONArray("active") ?: JSONArray()
-            finishedGiveaways = data.optJSONArray("finished") ?: JSONArray()
+            val nested = data.optJSONObject("data") ?: data
+            activeGiveaways = nested.optJSONArray("active") ?: JSONArray()
+            finishedGiveaways = nested.optJSONArray("finished") ?: JSONArray()
+            if (activeGiveaways.length() == 0 && finishedGiveaways.length() == 0) {
+                val keys = nested.keys().asSequence().toList().joinToString(", ").ifBlank { "нет ключей" }
+                val preview = wrapper.optString("body", "").take(350)
+                giveawayStatus?.text = "API ответил, но список не распознан. Ключи: $keys. Ответ: $preview"
+                return
+            }
             giveawayStatus?.text = "Активных: ${activeGiveaways.length()} · Завершённых: ${finishedGiveaways.length()}"
             renderGiveaways()
         } catch (error: Exception) {
-            giveawayStatus?.text = "Ошибка ответа EZCASH: ${error.message ?: "неизвестная ошибка"}"
+            giveawayStatus?.text = "Ошибка разбора ответа EZCASH: ${error.message ?: "неизвестная ошибка"}"
         }
     }
 
