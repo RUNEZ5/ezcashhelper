@@ -76,6 +76,22 @@ jobs:
             --title "EZCASH Helper $RELEASE_VERSION" \
             --generate-notes \
             --latest
+      - name: Prepare debug fallback release
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.release_build.outcome != 'success'
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "ezcash-helper-v$RELEASE_VERSION-debug.apk"
+          sha256sum "ezcash-helper-v$RELEASE_VERSION-debug.apk" > SHA256SUMS.txt
+      - name: Publish debug fallback as prerelease
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.release_build.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$RELEASE_VERSION" \
+            "ezcash-helper-v$RELEASE_VERSION-debug.apk" \
+            SHA256SUMS.txt \
+            --title "EZCASH Helper $RELEASE_VERSION (debug build)" \
+            --notes "Предварительная debug-сборка. Она подписана тестовым Android debug-ключом и предназначена для первичной установки и проверки. Для обновления поверх другой сборки может потребоваться удалить предыдущую версию. Полноценная release-подпись будет опубликована отдельно после исправления keystore." \
+            --prerelease
       - uses: actions/upload-artifact@v4
         with:
           name: ezcash-helper-apk
