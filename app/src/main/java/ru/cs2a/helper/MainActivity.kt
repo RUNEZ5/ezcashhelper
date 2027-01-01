@@ -2,16 +2,12 @@ package ru.cs2a.helper
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
-import android.webkit.CookieManager
+import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -22,21 +18,29 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.text.NumberFormat
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
     private val site = "https://ezcash116.casino/"
-    private val giveaways = "https://ezcash116.casino/giveaways"
     private val telegram = "https://t.me/+IYq2TNZ--fM2Mjc0"
     private val bg = Color.rgb(13, 16, 29)
     private val panel = Color.rgb(25, 31, 51)
     private val gold = Color.rgb(255, 190, 83)
     private val muted = Color.rgb(166, 174, 195)
-    private lateinit var root: LinearLayout
+
     private var web: WebView? = null
+    private var apiWebView: WebView? = null
     private var tokenDetected = false
-    private var currentPromo = ""
+    private var activeTab = true
+    private var activeGiveaways = JSONArray()
+    private var finishedGiveaways = JSONArray()
+    private var giveawayStatus: TextView? = null
+    private var giveawayCards: LinearLayout? = null
+    private var giveawayLoading = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -44,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         showHome()
     }
 
-    private fun base(): LinearLayout = LinearLayout(this).apply {
+    private fun base() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(18, 18, 18, 12)
         setBackgroundColor(bg)
@@ -59,7 +63,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(2, 4, 2, 8)
         }
 
-    private fun button(label: String, action: () -> Unit): Button = Button(this).apply {
+    private fun button(label: String, action: () -> Unit) = Button(this).apply {
         text = label
         isAllCaps = false
         setTextColor(Color.WHITE)
@@ -67,7 +71,7 @@ class MainActivity : AppCompatActivity() {
         setOnClickListener { action() }
     }
 
-    private fun heading(label: String): TextView = text(label, 25f, gold, true)
+    private fun heading(label: String) = text(label, 25f, gold, true)
 
     private fun card(title: String, subtitle: String, actionLabel: String? = null, action: (() -> Unit)? = null) =
         LinearLayout(this).apply {
@@ -79,30 +83,214 @@ class MainActivity : AppCompatActivity() {
             if (actionLabel != null && action != null) addView(button(actionLabel, action))
         }
 
+    private fun disposeApiWebView() {
+        apiWebView?.let {
+            it.stopLoading()
+            it.loadUrl("about:blank")
+            it.destroy()
+        }
+        apiWebView = null
+    }
+
     private fun showHome() {
         web = null
-        root = base()
+        disposeApiWebView()
+        val root = base()
         root.addView(heading("EZCASH HELPER"))
-        root.addView(text("Промокоды и розыгрыши — в одном месте", 14f, muted))
-        root.addView(card("Сайт EZCASH", "Авторизуйтесь в своём аккаунте. Сессия остаётся внутри приложения.", "Открыть сайт") { requestSessionConsent(site) })
-        root.addView(card("Розыгрыши", "Список розыгрышей на официальной странице EZCASH.", "Открыть розыгрыши") { requestSessionConsent(giveaways) })
-        root.addView(card("Промокоды", "Разбор Telegram-постов, копирование и подготовка к активации.", "Перейти к промокодам") { showPromos() })
-        root.addView(card("Telegram EZCASH", "Источник промокодов и новостей.", "Открыть канал") { openExternal(telegram) })
-        root.addView(card("Мониторинг Telegram", "Находит EZCASH-коды в уведомлениях Telegram. Доступ включается вручную в настройках Android.", "Настроить мониторинг") { enableTelegramMonitor() })
-        root.addView(text(if (tokenDetected) "● Сессия сайта обнаружена и хранится локально" else "○ Войдите на сайт, чтобы приложение обнаружило сессию", 12f, if (tokenDetected) gold else muted))
-        root.addView(card("Локальная сессия", "Токен авторизации не отправляется на сторонние серверы. Его можно удалить в любой момент.", "Удалить сохранённую сессию") { SecureTokenStore(this).clear(); tokenDetected = false; Toast.makeText(this, "Локальная сессия удалена", Toast.LENGTH_SHORT).show(); showHome() })
+        root.addView(text("Помощник для розыгрышей EZCASH", 14f, muted))
+        root.addView(card("РОЗЫГРЫШИ", "Активные и завершённые розыгрыши, суммы призов, условия и количество участников.", "Открыть розыгрыши") { showGiveaways() })
+        root.addView(card("Сайт EZCASH", "Открыть официальный сайт и войти в свой аккаунт.", "Открыть сайт") { requestSessionConsent(site) })
+        root.addView(card("Промокоды", "Раздел пока пустой. Подключение Telegram и получение промокодов добавим позже.", "Открыть раздел") { showPromos() })
+        root.addView(card("Telegram EZCASH", "Официальный канал новостей и розыгрышей.", "Открыть канал") { openExternal(telegram) })
+        root.addView(text(if (tokenDetected) "● Локальная сессия сайта сохранена" else "○ Войдите на сайт, чтобы приложение могло использовать вашу сессию", 12f, if (tokenDetected) gold else muted))
+        root.addView(card("Локальная сессия", "Сохранённые данные хранятся на устройстве в зашифрованном виде.", "Удалить сессию") {
+            SecureTokenStore(this).clear()
+            tokenDetected = false
+            Toast.makeText(this, "Локальная сессия удалена", Toast.LENGTH_SHORT).show()
+            showHome()
+        })
         root.addView(text("18+. Азартные игры связаны с риском зависимости. Играйте ответственно.", 11f, muted))
         setContentView(root)
     }
 
+    private fun showPromos() {
+        web = null
+        disposeApiWebView()
+        val root = base()
+        root.addView(heading("ПРОМОКОДЫ"))
+        root.addView(text("Раздел временно не подключён", 17f, Color.WHITE, true))
+        root.addView(card("Скоро", "Позже добавим отдельное подключение Telegram, получение промокодов из канала и инструменты для работы с ними. Сейчас эта вкладка намеренно пустая."))
+        root.addView(button("Назад") { showHome() })
+        setContentView(root)
+    }
+
+    private fun showGiveaways() {
+        web = null
+        disposeApiWebView()
+        activeTab = true
+        giveawayLoading = false
+
+        val root = base()
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        top.addView(button("Домой") { showHome() }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(button("Обновить") { refreshGiveaways() }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(top)
+        root.addView(heading("РОЗЫГРЫШИ"))
+        root.addView(text("Список загружается с официального API EZCASH.", 12f, muted))
+        giveawayStatus = text("Подключаемся к EZCASH…", 13f, muted)
+        root.addView(giveawayStatus)
+
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabs.addView(button("Активные") { activeTab = true; renderGiveaways() }, LinearLayout.LayoutParams(0, -2, 1f))
+        tabs.addView(button("Завершённые") { activeTab = false; renderGiveaways() }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(tabs)
+
+        val scroll = ScrollView(this)
+        giveawayCards = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 8, 0, 12)
+        }
+        scroll.addView(giveawayCards)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(text("Участие подтверждается на официальной странице EZCASH. CAPTCHA и проверки аккаунта выполняет сам сайт.", 11f, muted))
+        setContentView(root)
+
+        val hidden = WebView(this)
+        apiWebView = hidden
+        hidden.visibility = View.GONE
+        hidden.settings.javaScriptEnabled = true
+        hidden.settings.domStorageEnabled = true
+        hidden.settings.databaseEnabled = true
+        hidden.webChromeClient = WebChromeClient()
+        hidden.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, pageUrl: String) {
+                super.onPageFinished(view, pageUrl)
+                if (Uri.parse(pageUrl).host == "ezcash116.casino") {
+                    if (getSharedPreferences("ezcash_app_settings", MODE_PRIVATE).getBoolean("session_capture_allowed", false)) captureOwnSession(view)
+                    loadGiveawayIndex()
+                }
+            }
+        }
+        root.addView(hidden, LinearLayout.LayoutParams(1, 1))
+        hidden.loadUrl(site)
+    }
+
+    private fun refreshGiveaways() {
+        if (apiWebView == null) {
+            showGiveaways()
+            return
+        }
+        giveawayStatus?.text = "Обновляем список…"
+        loadGiveawayIndex()
+    }
+
+    private fun loadGiveawayIndex() {
+        if (giveawayLoading) return
+        val browser = apiWebView ?: return
+        giveawayLoading = true
+        val script = """
+            (async function() {
+              try {
+                const response = await fetch('/api/refshare/giveaways/index', {
+                  method: 'GET', credentials: 'include', cache: 'no-store',
+                  headers: {'Accept': 'application/json'}
+                });
+                const data = await response.json();
+                return JSON.stringify({ok: response.ok, status: response.status, data: data});
+              } catch (error) {
+                return JSON.stringify({ok: false, error: String(error)});
+              }
+            })();
+        """.trimIndent()
+        browser.evaluateJavascript(script) { result ->
+            giveawayLoading = false
+            try {
+                val decoded = JSONTokener(result ?: "null").nextValue() as? String ?: throw IllegalStateException("Пустой ответ сайта")
+                val wrapper = JSONObject(decoded)
+                if (!wrapper.optBoolean("ok")) {
+                    giveawayStatus?.text = "Не удалось получить список. Открой сайт и проверь подключение."
+                    return@evaluateJavascript
+                }
+                val data = wrapper.optJSONObject("data") ?: JSONObject()
+                activeGiveaways = data.optJSONArray("active") ?: JSONArray()
+                finishedGiveaways = data.optJSONArray("finished") ?: JSONArray()
+                giveawayStatus?.text = "Активных: ${activeGiveaways.length()} · Завершённых: ${finishedGiveaways.length()}"
+                renderGiveaways()
+            } catch (error: Exception) {
+                giveawayStatus?.text = "Ошибка ответа EZCASH: ${error.message ?: "неизвестная ошибка"}"
+            }
+        }
+    }
+
+    private fun renderGiveaways() {
+        val container = giveawayCards ?: return
+        container.removeAllViews()
+        val list = if (activeTab) activeGiveaways else finishedGiveaways
+        if (list.length() == 0) {
+            container.addView(text(if (activeTab) "Сейчас активных розыгрышей нет." else "Завершённых розыгрышей пока нет.", 14f, muted))
+            return
+        }
+
+        for (index in 0 until list.length()) {
+            val item = list.optJSONObject(index) ?: continue
+            val code = item.optString("code")
+            val amount = formatMoney(item.optString("amount"))
+            val rules = item.optJSONObject("rules") ?: JSONObject()
+            val winners = rules.optInt("winners", 0)
+            val participants = item.optInt("users_count", 0)
+            val finishedAt = item.optString("finished_at")
+            val deposit = rules.optLong("deposits", 0L)
+            val period = periodName(rules.optString("deposits_type"))
+            val wager = rules.optDouble("wager", 0.0)
+            val details = mutableListOf<String>()
+            if (winners > 0) details.add("${winners} победителей")
+            details.add("${participants} участников")
+            if (deposit > 0) details.add("депозит от ${formatMoney(deposit.toString())} ₽ ${period}".trim())
+            if (wager > 0) details.add("вейджер x${wager.toInt()}")
+            if (rules.optString("phone") == "required") details.add("нужен подтверждённый телефон")
+            val state = if (activeTab) "Завершится: $finishedAt" else "Завершён: $finishedAt"
+
+            container.addView(card(
+                "$amount ₽",
+                state + "
+" + details.joinToString(" · "),
+                if (activeTab) "Подробнее и участие" else "Посмотреть результаты"
+            ) {
+                if (code.isBlank()) Toast.makeText(this, "У розыгрыша отсутствует код", Toast.LENGTH_SHORT).show()
+                else requestSessionConsent("https://ezcash116.casino/s/$code")
+            })
+            container.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, 8) })
+        }
+    }
+
+    private fun formatMoney(value: String): String {
+        val amount = value.toDoubleOrNull() ?: 0.0
+        return NumberFormat.getNumberInstance(Locale("ru", "RU")).apply {
+            maximumFractionDigits = 0
+            minimumFractionDigits = 0
+        }.format(amount)
+    }
+
+    private fun periodName(value: String): String = when (value.lowercase(Locale.ROOT)) {
+        "daily" -> "за день"
+        "hourly" -> "за час"
+        "weekly" -> "за неделю"
+        "monthly" -> "за месяц"
+        "yearly" -> "за год"
+        "all" -> "за всё время"
+        else -> ""
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun openSite(url: String) {
-        root = base()
+        disposeApiWebView()
+        val root = base()
         val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         nav.addView(button("Домой") { showHome() }, LinearLayout.LayoutParams(0, -2, 1f))
-        nav.addView(button("Розыгрыши") { web?.loadUrl(giveaways) }, LinearLayout.LayoutParams(0, -2, 1f))
+        nav.addView(button("Розыгрыши") { showGiveaways() }, LinearLayout.LayoutParams(0, -2, 1f))
         nav.addView(button("Промо") { showPromos() }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(nav)
+
         val browser = WebView(this)
         web = browser
         browser.setBackgroundColor(Color.WHITE)
@@ -114,12 +302,32 @@ class MainActivity : AppCompatActivity() {
         browser.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, pageUrl: String) {
                 super.onPageFinished(view, pageUrl)
-                if (Uri.parse(pageUrl).host == "ezcash116.casino" && getSharedPreferences("ezcash_app_settings", MODE_PRIVATE).getBoolean("session_capture_allowed", false)) captureOwnSession(view)
+                if (Uri.parse(pageUrl).host == "ezcash116.casino" &&
+                    getSharedPreferences("ezcash_app_settings", MODE_PRIVATE).getBoolean("session_capture_allowed", false)
+                ) captureOwnSession(view)
             }
         }
         root.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         browser.loadUrl(url)
+    }
+
+    private fun requestSessionConsent(url: String) {
+        val prefs = getSharedPreferences("ezcash_app_settings", MODE_PRIVATE)
+        if (prefs.getBoolean("session_capture_allowed", false)) {
+            openSite(url)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Данные сессии EZCASH")
+            .setMessage("Приложение может обнаруживать данные авторизации внутри встроенного сайта и сохранять их локально в зашифрованном виде. Они не отправляются разработчику или сторонним серверам. Разрешение необязательно: сайт можно открыть и без сохранения данных сессии.")
+            .setPositiveButton("Разрешить") { _, _ ->
+                prefs.edit().putBoolean("session_capture_allowed", true).apply()
+                openSite(url)
+            }
+            .setNeutralButton("Продолжить без сохранения") { _, _ -> openSite(url) }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun captureOwnSession(view: WebView) {
@@ -155,75 +363,9 @@ class MainActivity : AppCompatActivity() {
                     tokenDetected = true
                 }
             } catch (_: Exception) {
-                // Never write session material to logs.
+                // Never log session values.
             }
         }
-    }
-
-    private fun showPromos() {
-        web = null
-        root = base()
-        root.addView(heading("ПРОМОКОДЫ"))
-        root.addView(text("Вставьте полный текст публикации из Telegram или используйте коды, найденные мониторингом.", 13f, muted))
-        val savedCodes = getSharedPreferences(TelegramPromoListener.PREFS, MODE_PRIVATE)
-            .getStringSet(TelegramPromoListener.CODES, emptySet())?.toList()?.sorted().orEmpty()
-        if (savedCodes.isNotEmpty()) {
-            root.addView(text("НАЙДЕННЫЕ В TELEGRAM", 13f, gold, true))
-            savedCodes.forEach { code ->
-                root.addView(card(code, "Найдено в уведомлении Telegram", "Копировать") {
-                    val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clip.setPrimaryClip(ClipData.newPlainText("EZCASH promo", code))
-                    Toast.makeText(this, "Код скопирован", Toast.LENGTH_SHORT).show()
-                })
-            }
-        }
-        val input = EditText(this).apply {
-            hint = "Текст поста EZCASH…"
-            minLines = 7
-            gravity = Gravity.TOP
-            setTextColor(Color.WHITE)
-            setHintTextColor(muted)
-            setPadding(14, 12, 14, 12)
-            setBackgroundColor(panel)
-        }
-        root.addView(input, LinearLayout.LayoutParams(-1, 0, 1f))
-        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(button("Найти промокоды") {
-            results.removeAllViews()
-            val source = input.text.toString()
-            val codes = Regex("\\bEZ-[A-Z0-9]{4,12}-SH\\b", RegexOption.IGNORE_CASE)
-                .findAll(source).map { it.value.uppercase() }.distinct().toList()
-            if (codes.isEmpty()) results.addView(text("Коды EZCASH не найдены.", 13f, muted))
-            codes.forEach { code ->
-                results.addView(card(code, source.lines().firstOrNull { it.contains(code, true) }?.trim() ?: "Промокод найден") {
-                    currentPromo = code
-                    val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clip.setPrimaryClip(ClipData.newPlainText("EZCASH promo", code))
-                    Toast.makeText(this, "Код скопирован", Toast.LENGTH_SHORT).show()
-                })
-            }
-            if (codes.isNotEmpty()) results.addView(button("Открыть сайт с выбранным кодом") {
-                if (currentPromo.isBlank()) currentPromo = codes.first()
-                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clip.setPrimaryClip(ClipData.newPlainText("EZCASH promo", currentPromo))
-                requestSessionConsent(site)
-                Toast.makeText(this, "Код скопирован. Вставьте его в форму на сайте.", Toast.LENGTH_LONG).show()
-            })
-        })
-        root.addView(ScrollView(this).apply { addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(button("Назад") { showHome() })
-        setContentView(root)
-    }
-
-    private fun enableTelegramMonitor() {
-        AlertDialog.Builder(this)
-            .setTitle("Мониторинг Telegram")
-            .setMessage("Android попросит разрешить доступ к уведомлениям. Приложение будет проверять уведомления Telegram только на наличие промокодов EZ-…-SH. Текст сообщений не отправляется в интернет и не сохраняется целиком.")
-            .setPositiveButton("Открыть настройки") { _, _ ->
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
     }
 
     private fun openExternal(url: String) {
@@ -234,5 +376,11 @@ class MainActivity : AppCompatActivity() {
     override fun onBackPressed() {
         val browser = web
         if (browser != null && browser.canGoBack()) browser.goBack() else showHome()
+    }
+
+    override fun onDestroy() {
+        web?.destroy()
+        disposeApiWebView()
+        super.onDestroy()
     }
 }
