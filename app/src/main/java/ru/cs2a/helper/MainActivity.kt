@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -87,6 +88,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(card("Розыгрыши", "Список розыгрышей на официальной странице EZCASH.", "Открыть розыгрыши") { requestSessionConsent(giveaways) })
         root.addView(card("Промокоды", "Разбор Telegram-постов, копирование и подготовка к активации.", "Перейти к промокодам") { showPromos() })
         root.addView(card("Telegram EZCASH", "Источник промокодов и новостей.", "Открыть канал") { openExternal(telegram) })
+        root.addView(card("Мониторинг Telegram", "Находит EZCASH-коды в уведомлениях Telegram. Доступ включается вручную в настройках Android.", "Настроить мониторинг") { enableTelegramMonitor() })
         root.addView(text(if (tokenDetected) "● Сессия сайта обнаружена и хранится локально" else "○ Войдите на сайт, чтобы приложение обнаружило сессию", 12f, if (tokenDetected) gold else muted))
         root.addView(card("Локальная сессия", "Токен авторизации не отправляется на сторонние серверы. Его можно удалить в любой момент.", "Удалить сохранённую сессию") { SecureTokenStore(this).clear(); tokenDetected = false; Toast.makeText(this, "Локальная сессия удалена", Toast.LENGTH_SHORT).show(); showHome() })
         root.addView(text("18+. Азартные игры связаны с риском зависимости. Играйте ответственно.", 11f, muted))
@@ -162,7 +164,19 @@ class MainActivity : AppCompatActivity() {
         web = null
         root = base()
         root.addView(heading("ПРОМОКОДЫ"))
-        root.addView(text("Вставьте полный текст публикации из Telegram.", 13f, muted))
+        root.addView(text("Вставьте полный текст публикации из Telegram или используйте коды, найденные мониторингом.", 13f, muted))
+        val savedCodes = getSharedPreferences(TelegramPromoListener.PREFS, MODE_PRIVATE)
+            .getStringSet(TelegramPromoListener.CODES, emptySet())?.toList()?.sorted().orEmpty()
+        if (savedCodes.isNotEmpty()) {
+            root.addView(text("НАЙДЕННЫЕ В TELEGRAM", 13f, gold, true))
+            savedCodes.forEach { code ->
+                root.addView(card(code, "Найдено в уведомлении Telegram", "Копировать") {
+                    val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clip.setPrimaryClip(ClipData.newPlainText("EZCASH promo", code))
+                    Toast.makeText(this, "Код скопирован", Toast.LENGTH_SHORT).show()
+                })
+            }
+        }
         val input = EditText(this).apply {
             hint = "Текст поста EZCASH…"
             minLines = 7
@@ -197,6 +211,17 @@ class MainActivity : AppCompatActivity() {
         root.addView(ScrollView(this).apply { addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(button("Назад") { showHome() })
         setContentView(root)
+    }
+
+    private fun enableTelegramMonitor() {
+        AlertDialog.Builder(this)
+            .setTitle("Мониторинг Telegram")
+            .setMessage("Android попросит разрешить доступ к уведомлениям. Приложение будет проверять уведомления Telegram только на наличие промокодов EZ-…-SH. Текст сообщений не отправляется в интернет и не сохраняется целиком.")
+            .setPositiveButton("Открыть настройки") { _, _ ->
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun openExternal(url: String) {
