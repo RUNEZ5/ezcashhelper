@@ -202,10 +202,12 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Код скопирован", Toast.LENGTH_SHORT).show()
                 })
             }
-            if (codes.isNotEmpty()) results.addView(button("Открыть активацию на сайте") {
+            if (codes.isNotEmpty()) results.addView(button("Открыть сайт с выбранным кодом") {
                 if (currentPromo.isBlank()) currentPromo = codes.first()
-                openSite(site)
-                Toast.makeText(this, "Скопируйте код и активируйте его на сайте. Автоматическая отправка пока не настроена.", Toast.LENGTH_LONG).show()
+                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clip.setPrimaryClip(ClipData.newPlainText("EZCASH promo", currentPromo))
+                requestSessionConsent(site)
+                Toast.makeText(this, "Код скопирован. Вставьте его в форму на сайте.", Toast.LENGTH_LONG).show()
             })
         })
         root.addView(ScrollView(this).apply { addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f))
