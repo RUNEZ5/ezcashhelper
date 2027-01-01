@@ -88,7 +88,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(card("Промокоды", "Разбор Telegram-постов, копирование и подготовка к активации.", "Перейти к промокодам") { showPromos() })
         root.addView(card("Telegram EZCASH", "Источник промокодов и новостей.", "Открыть канал") { openExternal(telegram) })
         root.addView(text(if (tokenDetected) "● Сессия сайта обнаружена и хранится локально" else "○ Войдите на сайт, чтобы приложение обнаружило сессию", 12f, if (tokenDetected) gold else muted))
-        root.addView(card("Локальная сессия", "Токен авторизации не отправляется на сторонние серверы. Его можно удалить в любой момент.", "Удалить сохранённую сессию") { SecureTokenStore(this).clear(); tokenDetected = false; Toast.makeText(this, "Локальная сессия удалена", Toast.LENGTH_SHORT).show(); showHome() })\n        root.addView(text("18+. Азартные игры связаны с риском зависимости. Играйте ответственно.", 11f, muted))
+        root.addView(card("Локальная сессия", "Токен авторизации не отправляется на сторонние серверы. Его можно удалить в любой момент.", "Удалить сохранённую сессию") { SecureTokenStore(this).clear(); tokenDetected = false; Toast.makeText(this, "Локальная сессия удалена", Toast.LENGTH_SHORT).show(); showHome() })
+        root.addView(text("18+. Азартные игры связаны с риском зависимости. Играйте ответственно.", 11f, muted))
         setContentView(root)
     }
 
