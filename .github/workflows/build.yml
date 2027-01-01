@@ -54,8 +54,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --stacktrace
+          gradle testDebugUnitTest assembleRelease --stacktrace
       - name: Prepare release files
         run: |
           cp app/build/outputs/apk/release/app-release.apk "ezcash-helper-v$RELEASE_VERSION-release.apk"
