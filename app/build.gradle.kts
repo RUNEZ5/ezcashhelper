@@ -29,14 +29,12 @@ android {
     signingConfigs {
         create("release") {
             val secretKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-                ?: throw GradleException("ANDROID_KEYSTORE_PATH is required for a release build")
-            storeFile = file(secretKeystorePath)
-            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                ?: throw GradleException("ANDROID_KEYSTORE_PASSWORD is required for a release build")
-            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                ?: throw GradleException("ANDROID_KEY_ALIAS is required for a release build")
-            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-                ?: throw GradleException("ANDROID_KEY_PASSWORD is required for a release build")
+            if (secretKeystorePath != null) {
+                storeFile = file(secretKeystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
+            }
         }
     }
 
