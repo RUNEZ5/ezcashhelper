@@ -252,8 +252,7 @@ class MainActivity : AppCompatActivity() {
 
             container.addView(card(
                 "$amount ₽",
-                state + "
-" + details.joinToString(" · "),
+                state + "\n" + details.joinToString(" · "),
                 if (activeTab) "Подробнее и участие" else "Посмотреть результаты"
             ) {
                 if (code.isBlank()) Toast.makeText(this, "У розыгрыша отсутствует код", Toast.LENGTH_SHORT).show()
