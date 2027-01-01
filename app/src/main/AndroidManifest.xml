@@ -8,7 +8,6 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
         android:label="EZCASH Helper"
         android:theme="@style/Theme.Cs2a"
         android:usesCleartextTraffic="false"
