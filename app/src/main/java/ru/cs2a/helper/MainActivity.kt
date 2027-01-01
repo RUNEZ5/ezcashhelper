@@ -1,6 +1,7 @@
 package ru.cs2a.helper
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -82,12 +83,12 @@ class MainActivity : AppCompatActivity() {
         root = base()
         root.addView(heading("EZCASH HELPER"))
         root.addView(text("Промокоды и розыгрыши — в одном месте", 14f, muted))
-        root.addView(card("Сайт EZCASH", "Авторизуйтесь в своём аккаунте. Сессия остаётся внутри приложения.", "Открыть сайт") { openSite(site) })
-        root.addView(card("Розыгрыши", "Список розыгрышей на официальной странице EZCASH.", "Открыть розыгрыши") { openSite(giveaways) })
+        root.addView(card("Сайт EZCASH", "Авторизуйтесь в своём аккаунте. Сессия остаётся внутри приложения.", "Открыть сайт") { requestSessionConsent(site) })
+        root.addView(card("Розыгрыши", "Список розыгрышей на официальной странице EZCASH.", "Открыть розыгрыши") { requestSessionConsent(giveaways) })
         root.addView(card("Промокоды", "Разбор Telegram-постов, копирование и подготовка к активации.", "Перейти к промокодам") { showPromos() })
         root.addView(card("Telegram EZCASH", "Источник промокодов и новостей.", "Открыть канал") { openExternal(telegram) })
         root.addView(text(if (tokenDetected) "● Сессия сайта обнаружена и хранится локально" else "○ Войдите на сайт, чтобы приложение обнаружило сессию", 12f, if (tokenDetected) gold else muted))
-        root.addView(text("18+. Азартные игры связаны с риском зависимости. Играйте ответственно.", 11f, muted))
+        root.addView(card("Локальная сессия", "Токен авторизации не отправляется на сторонние серверы. Его можно удалить в любой момент.", "Удалить сохранённую сессию") { SecureTokenStore(this).clear(); tokenDetected = false; Toast.makeText(this, "Локальная сессия удалена", Toast.LENGTH_SHORT).show(); showHome() })\n        root.addView(text("18+. Азартные игры связаны с риском зависимости. Играйте ответственно.", 11f, muted))
         setContentView(root)
     }
 
@@ -110,7 +111,7 @@ class MainActivity : AppCompatActivity() {
         browser.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, pageUrl: String) {
                 super.onPageFinished(view, pageUrl)
-                if (Uri.parse(pageUrl).host == "ezcash116.casino") captureOwnSession(view)
+                if (Uri.parse(pageUrl).host == "ezcash116.casino" && getSharedPreferences("ezcash_app_settings", MODE_PRIVATE).getBoolean("session_capture_allowed", false)) captureOwnSession(view)
             }
         }
         root.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
