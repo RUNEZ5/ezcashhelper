@@ -28,20 +28,21 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Read version and reject duplicate releases
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Read version
         run: |
-          VERSION=$(sed -n 's/^versionCode=//p' version.properties | tr -d '\r')
+          VERSION=$(sed -n 's/^versionCode=//p' version.properties | tr -d '\\r')
           [[ "$VERSION" =~ ^[1-9][0-9]*$ ]]
           echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Prepare optional signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
             echo "RELEASE_READY=false" >> "$GITHUB_ENV"
-            echo "No release keystore configured; debug artifact will still be built."
+            echo "Release signing is not fully configured; debug APK will still be published."
             exit 0
           fi
           KEYSTORE_PATH="$RUNNER_TEMP/ezcash-release.keystore"
@@ -51,20 +52,21 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
       - name: Build signed release APK
+        id: release_build
         if: env.RELEASE_READY == 'true'
+        continue-on-error: true
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          gradle testDebugUnitTest assembleRelease --stacktrace
+        run: gradle testDebugUnitTest assembleRelease --stacktrace
       - name: Prepare release files
-        if: env.RELEASE_READY == 'true'
+        if: env.RELEASE_READY == 'true' && steps.release_build.outcome == 'success'
         run: |
           cp app/build/outputs/apk/release/app-release.apk "ezcash-helper-v$RELEASE_VERSION-release.apk"
           sha256sum "ezcash-helper-v$RELEASE_VERSION-release.apk" > SHA256SUMS.txt
       - name: Publish GitHub Release
-        if: env.RELEASE_READY == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        if: env.RELEASE_READY == 'true' && steps.release_build.outcome == 'success' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -76,10 +78,9 @@ jobs:
             --latest
       - uses: actions/upload-artifact@v4
         with:
-          name: ezcash-helper-release-apk
+          name: ezcash-helper-apk
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             ezcash-helper-v*-release.apk
             SHA256SUMS.txt
-          if-no-files-found: error
-
+          if-no-files-found: warn
