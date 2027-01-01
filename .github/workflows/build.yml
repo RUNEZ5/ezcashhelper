@@ -75,6 +75,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Replace the earlier debug prerelease for this version, if present.
+          if gh release view "v$RELEASE_VERSION" >/dev/null 2>&1; then
+            gh release delete "v$RELEASE_VERSION" --yes --cleanup-tag
+          fi
           gh release create "v$RELEASE_VERSION" \
             "ezcash-helper-v$RELEASE_VERSION-release.apk" \
             SHA256SUMS.txt \
@@ -91,6 +95,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Replace any earlier prerelease for this version before publishing fallback.
+          if gh release view "v$RELEASE_VERSION" >/dev/null 2>&1; then
+            gh release delete "v$RELEASE_VERSION" --yes --cleanup-tag
+          fi
           gh release create "v$RELEASE_VERSION" \
             "ezcash-helper-v$RELEASE_VERSION-debug.apk" \
             SHA256SUMS.txt \
