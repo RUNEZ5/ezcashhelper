@@ -32,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION=$(sed -n 's/^versionCode=//p' version.properties)
+          VERSION=$(sed -n 's/^versionCode=//p' version.properties | tr -d '\r')
           [[ "$VERSION" =~ ^[1-9][0-9]*$ ]]
           echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Prepare signing key
