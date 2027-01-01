@@ -47,6 +47,11 @@ jobs:
           fi
           KEYSTORE_PATH="$RUNNER_TEMP/ezcash-release.keystore"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "RELEASE_READY=false" >> "$GITHUB_ENV"
+            echo "Configured Android keystore is invalid or alias/password does not match; debug APK will still be published."
+            exit 0
+          fi
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "RELEASE_READY=true" >> "$GITHUB_ENV"
       - name: Build debug APK
