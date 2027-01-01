@@ -1,3 +1,4 @@
+# Rebuild trigger: validate refreshed Android release signing secrets.
 name: Build EZCASH Helper APK
 
 on:
