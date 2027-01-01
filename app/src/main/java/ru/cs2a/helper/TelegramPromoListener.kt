@@ -34,7 +34,7 @@ class TelegramPromoListener : NotificationListenerService() {
         var changed = false
         found.forEach { if (saved.add(it)) changed = true }
         if (!changed) return
-        prefs.edit().putStringSet(CODES, saved.takeLast(MAX_CODES).toSet()).apply()
+        prefs.edit().putStringSet(CODES, saved.toList().takeLast(MAX_CODES).toSet()).apply()
         notifyNewCodes(found.filter { it in saved })
     }
 
