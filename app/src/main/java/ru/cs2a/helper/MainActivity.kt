@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -83,6 +84,15 @@ class MainActivity : AppCompatActivity() {
             if (actionLabel != null && action != null) addView(button(actionLabel, action))
         }
 
+    private fun disposeSiteWebView() {
+        web?.let {
+            it.stopLoading()
+            it.loadUrl("about:blank")
+            it.destroy()
+        }
+        web = null
+    }
+
     private fun disposeApiWebView() {
         apiWebView?.let {
             it.stopLoading()
@@ -93,7 +103,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHome() {
-        web = null
+        disposeSiteWebView()
         disposeApiWebView()
         val root = base()
         root.addView(heading("EZCASH HELPER"))
@@ -114,7 +124,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPromos() {
-        web = null
+        disposeSiteWebView()
         disposeApiWebView()
         val root = base()
         root.addView(heading("ПРОМОКОДЫ"))
@@ -125,7 +135,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showGiveaways() {
-        web = null
+        disposeSiteWebView()
         disposeApiWebView()
         activeTab = true
         giveawayLoading = false
@@ -162,6 +172,7 @@ class MainActivity : AppCompatActivity() {
         hidden.settings.domStorageEnabled = true
         hidden.settings.databaseEnabled = true
         hidden.webChromeClient = WebChromeClient()
+        hidden.addJavascriptInterface(GiveawayBridge(), "EZCASHApp")
         hidden.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, pageUrl: String) {
                 super.onPageFinished(view, pageUrl)
@@ -196,29 +207,37 @@ class MainActivity : AppCompatActivity() {
                   headers: {'Accept': 'application/json'}
                 });
                 const data = await response.json();
-                return JSON.stringify({ok: response.ok, status: response.status, data: data});
+                window.EZCASHApp.onResult(JSON.stringify({ok: response.ok, status: response.status, data: data}));
               } catch (error) {
-                return JSON.stringify({ok: false, error: String(error)});
+                window.EZCASHApp.onResult(JSON.stringify({ok: false, error: String(error)}));
               }
             })();
         """.trimIndent()
-        browser.evaluateJavascript(script) { result ->
-            giveawayLoading = false
-            try {
-                val decoded = JSONTokener(result ?: "null").nextValue() as? String ?: throw IllegalStateException("Пустой ответ сайта")
-                val wrapper = JSONObject(decoded)
-                if (!wrapper.optBoolean("ok")) {
-                    giveawayStatus?.text = "Не удалось получить список. Открой сайт и проверь подключение."
-                    return@evaluateJavascript
-                }
-                val data = wrapper.optJSONObject("data") ?: JSONObject()
-                activeGiveaways = data.optJSONArray("active") ?: JSONArray()
-                finishedGiveaways = data.optJSONArray("finished") ?: JSONArray()
-                giveawayStatus?.text = "Активных: ${activeGiveaways.length()} · Завершённых: ${finishedGiveaways.length()}"
-                renderGiveaways()
-            } catch (error: Exception) {
-                giveawayStatus?.text = "Ошибка ответа EZCASH: ${error.message ?: "неизвестная ошибка"}"
+        browser.evaluateJavascript(script, null)
+    }
+
+    private inner class GiveawayBridge {
+        @JavascriptInterface
+        fun onResult(payload: String) {
+            runOnUiThread { handleGiveawayIndexResponse(payload) }
+        }
+    }
+
+    private fun handleGiveawayIndexResponse(payload: String) {
+        giveawayLoading = false
+        try {
+            val wrapper = JSONObject(payload)
+            if (!wrapper.optBoolean("ok")) {
+                giveawayStatus?.text = "Не удалось получить список. Открой сайт и проверь подключение."
+                return
             }
+            val data = wrapper.optJSONObject("data") ?: JSONObject()
+            activeGiveaways = data.optJSONArray("active") ?: JSONArray()
+            finishedGiveaways = data.optJSONArray("finished") ?: JSONArray()
+            giveawayStatus?.text = "Активных: ${activeGiveaways.length()} · Завершённых: ${finishedGiveaways.length()}"
+            renderGiveaways()
+        } catch (error: Exception) {
+            giveawayStatus?.text = "Ошибка ответа EZCASH: ${error.message ?: "неизвестная ошибка"}"
         }
     }
 
@@ -282,6 +301,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun openSite(url: String) {
+        disposeSiteWebView()
         disposeApiWebView()
         val root = base()
         val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -378,7 +398,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        web?.destroy()
+        disposeSiteWebView()
         disposeApiWebView()
         super.onDestroy()
     }
