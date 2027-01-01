@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -42,6 +44,24 @@ class MainActivity : AppCompatActivity() {
     private var giveawayStatus: TextView? = null
     private var giveawayCards: LinearLayout? = null
     private var giveawayLoading = false
+    private var giveawaysScreenVisible = false
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private var nextRefreshDelayMs = 60_000L
+    private val autoRefreshTask = object : Runnable {
+        override fun run() {
+            if (giveawaysScreenVisible && apiWebView != null && !giveawayLoading) loadGiveawayIndex()
+        }
+    }
+
+    private fun stopGiveawayAutoRefresh() {
+        giveawaysScreenVisible = false
+        refreshHandler.removeCallbacks(autoRefreshTask)
+    }
+
+    private fun scheduleGiveawayAutoRefresh(delayMs: Long = nextRefreshDelayMs) {
+        refreshHandler.removeCallbacks(autoRefreshTask)
+        if (giveawaysScreenVisible) refreshHandler.postDelayed(autoRefreshTask, delayMs)
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -94,6 +114,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun disposeApiWebView() {
+        stopGiveawayAutoRefresh()
         apiWebView?.let {
             it.stopLoading()
             it.loadUrl("about:blank")
@@ -139,6 +160,8 @@ class MainActivity : AppCompatActivity() {
         disposeApiWebView()
         activeTab = true
         giveawayLoading = false
+        giveawaysScreenVisible = true
+        nextRefreshDelayMs = 60_000L
 
         val root = base()
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -184,6 +207,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(hidden, LinearLayout.LayoutParams(1, 1))
         hidden.loadUrl(site)
+        scheduleGiveawayAutoRefresh(60_000L)
     }
 
     private fun refreshGiveaways() {
@@ -191,6 +215,7 @@ class MainActivity : AppCompatActivity() {
             showGiveaways()
             return
         }
+        refreshHandler.removeCallbacks(autoRefreshTask)
         giveawayStatus?.text = "Обновляем список…"
         loadGiveawayIndex()
     }
@@ -270,23 +295,34 @@ class MainActivity : AppCompatActivity() {
             if (!wrapper.optBoolean("ok")) {
                 val status = wrapper.optInt("status", 0)
                 val detail = wrapper.optString("body", wrapper.optString("error", "нет ответа"))
-                giveawayStatus?.text = "Ошибка API (HTTP $status): ${detail.take(240)}"
+                val cloudflare = detail.contains("cloudflare", true) ||
+                    detail.contains("cf-ray", true) || detail.contains("<!DOCTYPE html", true)
+                if (status == 403 && cloudflare) {
+                    nextRefreshDelayMs = 120_000L
+                    giveawayStatus?.text = "EZCASH временно блокирует запросы (Cloudflare HTTP 403). Повторим автоматически через 2 минуты. Открой сайт кнопкой «Домой», проверь доступность и вернись сюда."
+                } else {
+                    nextRefreshDelayMs = 60_000L
+                    giveawayStatus?.text = "Ошибка API (HTTP $status). Повторим автоматически через минуту."
+                }
                 return
             }
+            nextRefreshDelayMs = 60_000L
             val data = wrapper.optJSONObject("data") ?: JSONObject()
             val nested = data.optJSONObject("data") ?: data
             activeGiveaways = nested.optJSONArray("active") ?: JSONArray()
             finishedGiveaways = nested.optJSONArray("finished") ?: JSONArray()
             if (activeGiveaways.length() == 0 && finishedGiveaways.length() == 0) {
                 val keys = nested.keys().asSequence().toList().joinToString(", ").ifBlank { "нет ключей" }
-                val preview = wrapper.optString("body", "").take(350)
-                giveawayStatus?.text = "API ответил, но список не распознан. Ключи: $keys. Ответ: $preview"
+                giveawayStatus?.text = "API ответил, но список не распознан. Ключи: $keys"
                 return
             }
-            giveawayStatus?.text = "Активных: ${activeGiveaways.length()} · Завершённых: ${finishedGiveaways.length()}"
+            giveawayStatus?.text = "Активных: ${activeGiveaways.length()} · Завершённых: ${finishedGiveaways.length()} · автообновление 1 мин."
             renderGiveaways()
         } catch (error: Exception) {
-            giveawayStatus?.text = "Ошибка разбора ответа EZCASH: ${error.message ?: "неизвестная ошибка"}"
+            nextRefreshDelayMs = 60_000L
+            giveawayStatus?.text = "Ошибка разбора ответа EZCASH. Повторим автоматически через минуту."
+        } finally {
+            scheduleGiveawayAutoRefresh(nextRefreshDelayMs)
         }
     }
 
